@@ -225,7 +225,7 @@ open_editor() {
 
 launch_tmux_session() {
   require_current_project
-  local session="pentest"
+  local session="local"
   
   if tmux has-session -t "$session" 2>/dev/null; then
     if [[ -n "${TMUX:-}" ]]; then
@@ -505,7 +505,7 @@ run_web_enum() {
       --all)        run_all=1; shift ;;
       --whatweb)    run_whatweb=1; explicit_tools=1; shift ;;
       --wafw00f)    run_waf=1; explicit_tools=1; shift ;;
-      --ferox)      run_ferox=1; explicit_tools=1; shift ;;
+      --go)         run_go=1; explicit_tools=1; shift ;;
       -h|--help)
         echo "Usage: annexes.sh webenum <host:port|URL> [--all|--whatweb|--wafw00f|--ferox]"
         return 0
@@ -553,9 +553,9 @@ run_web_enum() {
       run_cmd wafw00f "$target_url" || msg_err "wafw00f failed"
     fi
 
-    if (( run_all || run_ferox )); then
-      msg_info "Running feroxbuster..."
-      run_cmd feroxbuster -u "$target_url" -o "$log_dir/ferox_anx.txt" || msg_err "feroxbuster failed"
+    if (( run_all || run_go )); then
+      msg_info "Running gobuster..."
+      run_cmd gobuster dir -u "$target_url" -e -r -q -k -w /usr/share/seclists/Discovery/Web-Content/common.txt -t 100 -x txt,pdf,aspx,php,html,doc -o "$log_dir/gobuster_anx.txt" || msg_err "gobuster failed"
     fi
     return 0
   fi
@@ -575,10 +575,10 @@ run_web_enum() {
     run_cmd wafw00f "$target_url" || msg_err "wafw00f failed"
   fi
 
-  read -p "[?] Run feroxbuster dir scan? [Y/n] " -r ans
+  read -p "[?] Run gobuster dir scan? [Y/n] " -r ans
   if [[ "$ans" =~ ^[Yy]$ || -z "$ans" ]]; then
-    msg_info "Running feroxbuster..."
-    run_cmd feroxbuster -u "$target_url" -o "$log_dir/ferox_anx.txt" || msg_err "feroxbuster failed"
+    msg_info "Running gobuster..."
+    run_cmd gobuster dir -u "$target_url" -e -r -q -k -w /usr/share/seclists/Discovery/Web-Content/common.txt -t 100 -x txt,pdf,aspx,php,html,doc -o "$log_dir/gobuster_anx.txt" || msg_err "gobuster failed"
   fi
 }
 
@@ -747,8 +747,9 @@ import re
 p = sys.argv[1].strip()
 
 if not re.match(r"^powershell(\.exe)?\s+", p, re.IGNORECASE):
-    print("ERROR: --b64 modifier is only valid for PowerShell payloads.", file=sys.stderr)
-    sys.exit(1)
+    encoded = base64.b64encode(p.encode("utf-8")).decode("utf-8")
+    print(f"{encoded}")
+    sys.exit(0)
 
 stripped = re.sub(r"^powershell(\.exe)?\s+(-[a-zA-Z]+\s+)*-c\s+", "", p, flags=re.IGNORECASE)
 
