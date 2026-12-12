@@ -2,3 +2,6 @@
 .DS_Store
 .env
 .venv
+__pychache__
+test*
+*cpython*
