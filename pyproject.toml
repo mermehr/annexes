@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "annexes"
+version = "0.1.0"
+description = "Project management, evidence capture, and offline reports"
+readme = "README.MD"
+requires-python = ">=3.11"
+license-files = ["LICENSE"]
+
+[project.scripts]
+anx = "annexes.cli:main"
+annexes = "annexes.cli:main"
+
+[tool.setuptools]
+packages = ["annexes", "annexes.assets"]
+
+[tool.setuptools.package-data]
+"annexes.assets" = ["annexes.tmux.conf", "template.zip"]

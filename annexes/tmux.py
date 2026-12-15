@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 
+from annexes.config import TMUX_CONFIG
 ANSI_SEQUENCE = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 SCREENSHOT_TOOLS = {
     "kde": ("spectacle", "-b", "-n", "-f", "-o"),
@@ -29,7 +30,7 @@ def capture_name(value):
     return value
 
 
-def launch_session(project):
+def launch_session(project, config=TMUX_CONFIG):
     name = project.name
     if ":" in name or "." in name:
         suffix = sha256(os.fsencode(name)).hexdigest()[:8]
@@ -38,36 +39,27 @@ def launch_session(project):
     exists = subprocess.run(
         ["tmux", "has-session", "-t", target], stderr=subprocess.DEVNULL
     ).returncode == 0
-    if not exists:
-        project_tmp = project / "tmp"
-        project_tmp.mkdir(exist_ok=True)
+    source_config = ["tmux", "source-file", config]
+    if exists:
+        subprocess.run(source_config, check=True)
+    else:
         target = subprocess.check_output(
-            ["tmux", "new-session", "-d", "-P", "-F", "#{session_id}",
+            [*source_config, ";", "new-session", "-d", "-P", "-F", "#{session_id}",
              "-s", name, "-n", "main", "-c", project],
             text=True,
         ).strip()
         try:
-            subprocess.run(
-                ["tmux", "split-window", "-h", "-t", f"{target}:main", "-c", project],
-                check=True,
-            )
             windows = (
-                ("scans", project, project),
-                ("proxy", Path("/tmp"), project_tmp),
-                ("vpn", Path.home() / "Downloads", None),
+                ("scans", project),
+                ("proxy", Path("/tmp")),
+                ("vpn", Path.home() / "Downloads"),
             )
-            for window, directory, split_directory in windows:
+            for window, directory in windows:
                 subprocess.run(
                     ["tmux", "new-window", "-d", "-t", f"{target}:",
                      "-n", window, "-c", directory],
                     check=True,
                 )
-                if split_directory is not None:
-                    subprocess.run(
-                        ["tmux", "split-window", "-h", "-t", f"{target}:{window}",
-                         "-c", split_directory],
-                        check=True,
-                    )
             subprocess.run(["tmux", "select-window", "-t", f"{target}:main"], check=True)
         except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
             subprocess.run(["tmux", "kill-session", "-t", target], check=False)
@@ -84,7 +76,13 @@ def pane_contents(history=False):
         command.extend(("-t", pane))
     if history:
         command.extend(("-S", "-"))
-    return ANSI_SEQUENCE.sub(b"", subprocess.check_output(command))
+    data = ANSI_SEQUENCE.sub(b"", subprocess.check_output(command))
+    if not history:
+        lines = data.split(b"\n")
+        while lines and not lines[-1].strip(b" \t\r"):
+            lines.pop()
+        data = b"\n".join(lines) + (b"\n" if lines else b"")
+    return data
 
 
 def save_capture(project, name=None, *, history=False):
@@ -96,7 +94,7 @@ def save_capture(project, name=None, *, history=False):
     if history:
         filename = f"{timestamp:%F-%H%M%S}_history.txt"
     else:
-        filename = f"{capture_name(name)}{timestamp:%Y-%m-%d}_pane.txt"
+        filename = f"{capture_name(name)}_{timestamp:%Y-%m-%d}_pane.txt"
     data = pane_contents(history)
     directory = project / "logs" / "term"
     directory.mkdir(parents=True, exist_ok=True)
@@ -126,13 +124,15 @@ def save_screenshot(path):
     return False
 
 
-def save_checkpoint(project, name, note, *, screenshot):
+def save_evidence(project, name, note, *, screenshot):
     name = capture_name(name)
     data = pane_contents()
     timestamp = datetime.now()
-    directory = project / "logs" / "checkpoints"
+    directory = project / "evidence" / name
+    if directory.parent.is_symlink() or directory.is_symlink():
+        raise ValueError(f"Evidence path must be a real directory: {directory}")
     directory.mkdir(parents=True, exist_ok=True)
-    stem = f"{timestamp:%m-%d-%H%M%S-%f}-{name}"
+    stem = f"{timestamp:%Y-%m-%d-%H%M%S-%f}"
     with TemporaryDirectory(dir=directory) as staging:
         staging = Path(staging)
         terminal = staging / f"{stem}.txt"
@@ -148,4 +148,5 @@ def save_checkpoint(project, name, note, *, screenshot):
             prefix = "!" if label == "Screenshot" else ""
             links.append(f"{prefix}[{label}]({markdown_path})")
     description = name + (f" — {note}" if note else "")
-    return f"\n- **{timestamp:%m-%d-%H%M%S}**: {description} {' '.join(links)}\n"
+    entry = f"\n- **{timestamp:%m-%d-%H%M%S}**: {description} {' '.join(links)}\n"
+    return directory, entry
